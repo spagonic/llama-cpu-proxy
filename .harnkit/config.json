@@ -1,0 +1,40 @@
+{
+  "project_name": "newAI",
+  "author": "carlo",
+  "harnesses": [
+    "antigravity",
+    "claude",
+    "copilot",
+    "codex",
+    "cursor"
+  ],
+  "enable_ltm": true,
+  "enable_enterprise_docs": true,
+  "enable_caveman": true,
+  "caveman_level": "full",
+  "backup_location": "global",
+  "tmp_dir": "tmp",
+  "language": "it",
+  "log_retention_days": 7,
+  "policy_url": "",
+  "install_hooks": true,
+  "enable_team_mcp": false,
+  "team_memory_git_url": "",
+  "team_memory_branch": "main",
+  "team_memory_subdir": "",
+  "team_memory_gh_user": "",
+  "team_memory_git_email": "",
+  "write_mcp_json": true,
+  "mcp_server_path": "/home/carlo/.agents/skills/team-memory-mcp/server.py",
+  "create_backup": true,
+  "migrate_hybrid": true,
+  "cleanup_legacy": false,
+  "disabled_directives": [],
+  "ai_kit_version": "1.5.0",
+  "resource_hashes": {
+    ".harnkit/ltm/bin/ltm.py": "930695ce7dd32f8c",
+    ".harnkit/ltm/bin/ltm_web.py": "e12cb044595e0654",
+    ".harnkit/scripts/backup.py": "48871939aa9c9eaa",
+    ".harnkit/docs/ltm-operations.md": "3c81b353bad4be93"
+  }
+}
