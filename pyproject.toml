@@ -1,0 +1,42 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "llama-cpu-proxy"
+dynamic = ["version"]
+description = "Zero-dependency HTTP/SSE proxy and engine manager for running local LLMs fast on low-RAM, CPU-only machines"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+authors = [{ name = "spagonic" }]
+keywords = ["llm", "llama.cpp", "ik_llama.cpp", "cpu", "proxy", "mcp", "quantization", "low-ram"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/spagonic/llama-cpu-proxy"
+Repository = "https://github.com/spagonic/llama-cpu-proxy"
+Issues = "https://github.com/spagonic/llama-cpu-proxy/issues"
+Documentation = "https://github.com/spagonic/llama-cpu-proxy/blob/main/docs/README.md"
+
+[project.scripts]
+llama-cpu-proxy = "llama_cpu_proxy.cli:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "llama_cpu_proxy.__version__" }
+
+[tool.setuptools.packages.find]
+include = ["llama_cpu_proxy*"]

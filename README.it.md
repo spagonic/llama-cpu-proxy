@@ -2,6 +2,11 @@
 
 # llama-cpu-proxy
 
+[![CI](https://github.com/spagonic/llama-cpu-proxy/actions/workflows/ci.yml/badge.svg)](https://github.com/spagonic/llama-cpu-proxy/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/spagonic/llama-cpu-proxy)](https://github.com/spagonic/llama-cpu-proxy/releases)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
+
 **Fai girare modelli LLM in locale su macchine con poca RAM e solo CPU (es. Intel N100, 8 GB RAM) — anche con tool MCP collegati.**
 
 `llama-cpu-proxy` è un manager Python 3.10+ senza dipendenze esterne e un proxy HTTP/SSE ottimizzatore che si mette davanti a `ik_llama.cpp` o `llama.cpp`. Tiene la RAM stabile, evita errori di contesto pieno, elimina l'overhead dei tool MCP inutilizzati, mantiene le chat veloci senza dimenticare i dettagli iniziali e può attivare risposte ultra-concise (`--caveman`) per abbattere i tempi di generazione su CPU.
