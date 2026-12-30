@@ -52,7 +52,7 @@ Ogni `POST /v1/chat/completions` passa da `llama_cpu_proxy/proxy.py`:
 5. **Invio pigro dei tool MCP e minificazione schemi** — rimuove tutti i `tools` sulle domande normali; mantiene solo i `2` tool più pertinenti (togliendo `$schema`/`title`/`examples` e accorciando le descrizioni) quando servono ricerca, URL o continuazione di un loop tool.
 6. **Cap di sicurezza e stop immediato** — limita `max_tokens` illimitati a `1.024`, scrive log JSON solo con metadati e invia TCP `RST` (`SO_LINGER(1,0)`) al motore se il client si disconnette o clicca Stop.
 
-Per diagrammi completi e dettagli di ogni modulo vedi [docs/architecture.md](docs/architecture.md).
+Per diagrammi completi e dettagli di ogni modulo vedi [docs/it/architecture.md](docs/it/architecture.md).
 
 ---
 
@@ -142,10 +142,12 @@ PYTHONPATH=. python3 scripts/bench_full.py --only S3 --timeout 180
 | `LLAMA_CPU_PROXY_API_KEY` | Token Bearer opzionale per `llama-cpu-proxy proxy` (`/health` escluso) | *(disabilitato)* |
 
 ## Documentazione
-- [docs/architecture.md](docs/architecture.md) — Architettura, moduli, diagrammi e logiche del proxy/agente
-- [docs/benchmarks.md](docs/benchmarks.md) — Suite benchmark completa (`S1–S4`, motori, profili KV, `--caveman`) con grafici
-- [docs/runbook.md](docs/runbook.md) — Setup, servizi systemd, benchmark e troubleshooting
-- [docs/security.md](docs/security.md) — Controlli di sicurezza implementati nel codice
-- [docs/decisions.md](docs/decisions.md) — Decisioni architetturali (`ADR-001`–`ADR-007`)
-- [docs/lessons.md](docs/lessons.md) — Problemi verificati, cause reali e soluzioni
-- [docs/glossary.md](docs/glossary.md) — Glossario dei termini
+- [docs/it/architecture.md](docs/it/architecture.md) — Architettura, moduli, diagrammi e logiche del proxy/agente
+- [docs/it/benchmarks.md](docs/it/benchmarks.md) — Suite benchmark completa (`S1–S4`, motori, profili KV, `GGML_LTO`, `--caveman`) con grafici
+- [docs/it/runbook.md](docs/it/runbook.md) — Setup, servizi systemd, benchmark e troubleshooting
+- [docs/it/security.md](docs/it/security.md) — Controlli di sicurezza implementati nel codice
+- [docs/it/decisions.md](docs/it/decisions.md) — Decisioni architetturali (`ADR-001`–`ADR-007`)
+- [docs/it/lessons.md](docs/it/lessons.md) — Problemi verificati, cause reali e soluzioni
+- [docs/it/glossary.md](docs/it/glossary.md) — Glossario dei termini
+
+Documentazione in inglese: [README.md](README.md) · [docs/en/](docs/en/)

@@ -52,7 +52,7 @@ Every `POST /v1/chat/completions` passes through `llama_cpu_proxy/proxy.py`:
 5. **Lazy MCP tool pruning & schema minification** — drops all `tools` on plain questions; keeps only the top `2` relevant tools (with stripped `$schema`/`title`/`examples` and shortened descriptions) when the prompt needs search, URLs, or continues a tool loop.
 6. **Safety cap & instant abort** — defaults unlimited `max_tokens` to `1,024`, logs metadata-only JSON, and sends TCP `RST` (`SO_LINGER(1,0)`) to the engine if the client disconnects or clicks Stop.
 
-See [docs/architecture.md](docs/architecture.md) for full diagrams and module internals.
+See [docs/en/architecture.md](docs/en/architecture.md) for full diagrams and module internals.
 
 ---
 
@@ -142,10 +142,12 @@ PYTHONPATH=. python3 scripts/bench_full.py --only S3 --timeout 180
 | `LLAMA_CPU_PROXY_API_KEY` | Optional Bearer token for `llama-cpu-proxy proxy` (`/health` exempt) | *(disabled)* |
 
 ## Documentation
-- [docs/architecture.md](docs/architecture.md) — Architecture, modules, diagrams, and proxy/agent logic
-- [docs/benchmarks.md](docs/benchmarks.md) — Full benchmark suite (`S1–S4`, engines, KV profiles, `--caveman`) with charts
-- [docs/runbook.md](docs/runbook.md) — Setup, systemd services, benchmarks, and troubleshooting
-- [docs/security.md](docs/security.md) — Security controls implemented in code
-- [docs/decisions.md](docs/decisions.md) — Architecture Decision Records (`ADR-001`–`ADR-007`)
-- [docs/lessons.md](docs/lessons.md) — Verified technical lessons and root causes
-- [docs/glossary.md](docs/glossary.md) — Key terms and definitions
+- [docs/en/architecture.md](docs/en/architecture.md) — Architecture, modules, diagrams, and proxy/agent logic
+- [docs/en/benchmarks.md](docs/en/benchmarks.md) — Full benchmark suite (`S1–S4`, engines, KV profiles, `GGML_LTO`, `--caveman`) with charts
+- [docs/en/runbook.md](docs/en/runbook.md) — Setup, systemd services, benchmarks, and troubleshooting
+- [docs/en/security.md](docs/en/security.md) — Security controls implemented in code
+- [docs/en/decisions.md](docs/en/decisions.md) — Architecture Decision Records (`ADR-001`–`ADR-007`)
+- [docs/en/lessons.md](docs/en/lessons.md) — Verified technical lessons and root causes
+- [docs/en/glossary.md](docs/en/glossary.md) — Key terms and definitions
+
+Italian documentation: [README.it.md](README.it.md) · [docs/it/](docs/it/)
