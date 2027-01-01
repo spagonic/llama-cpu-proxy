@@ -34,3 +34,7 @@ Concise log of real issues, verified root causes, and permanent fixes.
 - **Symptom**: After ~17h idle on a shared 4-core N100 host (`load 15.66`, CPU PSI `some avg60=45%`), a 96-token proxied request dropped to `4.38 t/s` prefill (`21.9s`) and `1.71 t/s` decode (`0.44 t/s` shown in UI right after prefill).
 - **Cause**: `-rtr` stores repacked tensors in anonymous RAM (`3.26 GiB` `Pss_Anon`), so without cgroup protection the kernel swapped out `226 MiB` (`48,032` major page faults). Meanwhile, `-t 4` stalls all 4 threads at every layer barrier whenever another VM/CT preempts even 1 host core.
 - **Fix**: Added `MemorySwapMax=0` + `MemoryLow=3500M` (cgroup v2) to the engine `systemd` unit (`VmSwap: 0 kB`); on the host side, avoid concurrent CPU saturation or use `-t 3` when the host is persistently shared.
+
+## 9. `ik_llama.cpp` tool calling requires `--jinja` + REPL eval in `run_python`
+- **Symptom**: With `/tools` enabled, `POST /v1/chat/completions` containing `tools` returned `500` (`tools param requires --jinja flag`). Once `--jinja` was added, `Qwen3-4B` called `run_python` with bare expressions like `sum(range(1, 11))` without `print(...)`, returning `stdout: (empty)`.
+- **Fix**: Added `--jinja` to the `llama-server` service and REPL-style evaluation of the final `ast.Expr` in `run_python_sandbox` (`llama_cpu_proxy/tools.py`).

@@ -21,6 +21,11 @@ Security controls actually implemented in `llama-cpu-proxy`:
 - **SSRF protection with redirect checks**: `validate_public_url()` blocks schemes other than `http`/`https`, `localhost`, and private/loopback/link-local/multicast/reserved IPs. `_SafeRedirectHandler` re-validates every redirect hop (max `3` redirects).
 - **No `shell=True`**: every subprocess in `llama_cpu_proxy/engine.py` and `llama_cpu_proxy/hardware.py` uses explicit argument lists with timeouts.
 
-## 4. Known Limits
+## 4. Built-in Tools Sandbox (`/tools`, `llama_cpu_proxy/tools.py`, `llama_cpu_proxy/memory.py`)
+- **Explicit opt-in**: `/tools` is disabled by default and enabled only via `--builtin-tools` (plus Web UI user confirmation before execution).
+- **`run_python` sandbox**: ephemeral temp directory, minimal secret-free env, kernel network namespace isolation (`unshare -rn` when available), `python3 -I`, POSIX `rlimit` caps (`CPU=5s`, `AS=256 MiB`, `FSIZE=1 MiB`, `NOFILE=32`), wall-clock timeout (`8s`), and `sys.addaudithook` blocking subprocesses, sockets, `ctypes`, and filesystem access outside the sandbox.
+- **Persistent memory (`MemoryStore`)**: strictly parameterized SQLite queries, alphanumeric FTS5 query sanitizer, `0700` DB directory, metadata-only proxy logs (`event: "tool_exec"`, never logging code or memory contents).
+
+## 5. Known Limits
 - When `LLAMA_CPU_PROXY_API_KEY` is unset and `llama-cpu-proxy proxy` binds to `0.0.0.0`, anyone on the LAN can call the endpoint. Set `LLAMA_CPU_PROXY_API_KEY` or bind to `127.0.0.1` on untrusted networks.
 - `--webui-mcp-proxy` on `ik_llama.cpp` exposes an experimental CORS proxy (`/cors-proxy`): enable it only on trusted networks.

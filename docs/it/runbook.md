@@ -27,6 +27,9 @@ python3 -m llama_cpu_proxy.cli agent "Elenca i file in llama_cpu_proxy/ e spiega
 
 Opzioni utili di `llama-cpu-proxy proxy`:
 - `--caveman`: attiva direttiva ultra-concisa lato server (`-78%` token output).
+- `--builtin-tools`: espone endpoint nativo `/tools` per la Web UI (`run_python` in sandbox + `memory_save`/`memory_search`/`memory_delete` su SQLite FTS5) con auto-recall cross-chat.
+- `--memory-db PATH`: percorso DB SQLite FTS5 (default `~/.local/share/llama-cpu-proxy/memory.db` con `--builtin-tools`; `none` disabilita).
+- `--no-python-tool`: disabilita `run_python` mantenendo solo i tool di memoria.
 - `--no-prune-tools`: disabilita pruning e filtro per-tool degli schemi MCP.
 - `--max-tokens-cap N`: imposta cap di default quando `max_tokens` è assente o `≤ 0` (`0` disabilita).
 - `--api-key TOKEN`: abilita autenticazione Bearer (oppure via env `LLAMA_CPU_PROXY_API_KEY`).
@@ -40,16 +43,16 @@ Opzioni utili di `llama-cpu-proxy proxy`:
     -t 4 -c 16384 -np 1 -b 256 -ub 256 -ngl 0 -rtr \
     -fa on -ctk q8_0 -ctv q4_0 --cache-ram 512 \
     --slot-save-path ~/.cache/llama-cpu-proxy/slots \
-    --context-shift on --reasoning off \
+    --context-shift on --reasoning off --jinja \
     --webui llamacpp --webui-mcp-proxy \
     --host 127.0.0.1 --port 8001
   ```
-  > Direttive `[Service]` consigliate con `-rtr` (pesi ripacchettati in RAM anonima): `Nice=-5`, `MemorySwapMax=0`, `MemoryLow=3500M` (cgroup v2) per impedire lo swap-out del modello dopo periodi di inattività.
+  > Direttive `[Service]` consigliate con `-rtr` (pesi ripacchettati in RAM anonima): `Nice=-5`, `MemorySwapMax=0`, `MemoryLow=3500M` (cgroup v2) per impedire lo swap-out del modello dopo periodi di inattività. `--jinja` è obbligatorio per abilitare il tool calling OpenAI.
 - **Proxy (`llama-cpu-proxy.service`, `0.0.0.0:8000`)**:
   ```bash
   /usr/bin/python3 -m llama_cpu_proxy.cli proxy \
     --host 0.0.0.0 --port 8000 \
-    --upstream http://127.0.0.1:8001 --caveman
+    --upstream http://127.0.0.1:8001 --caveman --builtin-tools
   ```
 - Rollback rapido a `llama.cpp` vanilla: puntare `ExecStart` del motore a `/opt/llama.cpp/build/bin/llama-server` (rimuovendo `-rtr` e `--webui llamacpp --webui-mcp-proxy`).
 

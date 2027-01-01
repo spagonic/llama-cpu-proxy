@@ -17,11 +17,14 @@ import re
 import socket
 import struct
 import sys
+import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
 from .agent import validate_loopback_url
+from .memory import MemoryStore
+from .tools import BuiltinToolRegistry
 
 URL_RE = re.compile(r"https?://[^\s<>'\"()]+")
 DOMAIN_RE = re.compile(
@@ -32,8 +35,11 @@ TOOL_INTENT_RE = re.compile(
     r"\b(cerca|ricerca|ricerche|search|trova|find|verifica|controlla|check|leggi|read|apri|open|"
     r"scarica|download|fetch|scrape|naviga|browse|sito|site|pagina|page|web|online|internet|"
     r"notizie|news|meteo|weather|prezzo|price|ultima\s+versione|latest\s+version|current\s+version|"
-    r"mcp|tool|funzion[ei]\s+estern|chiama|exec|esegui|file|cartella|folder|email|mail|"
-    r"calendario|calendar|database|sql|github|commit|repo|issue)\b",
+    r"mcp|tool|funzion[ei]\s+estern|chiama|exec|esegui|eseguirlo|eseguilo|prova|provalo|provarlo|"
+    r"testa|testalo|testarlo|run|python|calcola|compute|simula|debug|"
+    r"ricorda|ricordati|ricordami|memorizza|salva|salvalo|dimentica|aggiorna|aggiornati|impara|"
+    r"memoria|memory|remember|forget|learn|preferenz[ae]|"
+    r"file|cartella|folder|email|mail|calendario|calendar|database|sql|github|commit|repo|issue)\b",
     re.IGNORECASE,
 )
 HOP_BY_HOP = {"connection", "keep-alive", "transfer-encoding", "proxy-authenticate", "proxy-authorization", "te", "trailers", "upgrade"}
@@ -48,6 +54,11 @@ DEFAULT_RECALL_TOP_K = 2
 CAVEMAN_SYSTEM_PROMPT = (
     "Rispondi in modalità ultra-concisa (stile caveman): elimina articoli, convenevoli e giri di parole. "
     "Usa frasi telegrafiche o elenchi brevi. Mantieni esatti comandi, path e codice."
+)
+BUILTIN_TOOLS_SYSTEM_HINT = (
+    "Hai accesso a tool locali (run_python per eseguire/testare codice Python in sandbox, "
+    "memory_save/memory_search/memory_delete per salvare e cercare fatti tra chat): "
+    "usali quando l'utente chiede di provare codice o ricordare/cercare/aggiornare informazioni."
 )
 _RECALL_TOKEN_RE = re.compile(r"[a-z0-9àèéìòù_-]{3,}", re.IGNORECASE)
 _RECALL_STOPWORDS = frozenset(
@@ -67,6 +78,21 @@ _SEARCH_QUERY_RE = re.compile(
 )
 _SEARCH_TOOL_RE = re.compile(r"(search|query|web|find|brave|tavily|google|bing|news)", re.IGNORECASE)
 _FETCH_TOOL_RE = re.compile(r"(fetch|url|http|page|read|scrape|browse|visit|extract|content)", re.IGNORECASE)
+_CODE_QUERY_RE = re.compile(
+    r"\b(exec|esegui|eseguirlo|eseguilo|prova|provalo|provarlo|testa|testalo|testarlo|run|python|codice|script|calcola|compute|simula|debug)\b",
+    re.IGNORECASE,
+)
+_CODE_TOOL_RE = re.compile(r"(python|sandbox|exec|code|eval|calc)", re.IGNORECASE)
+_MEMORY_QUERY_RE = re.compile(
+    r"\b(ricorda|ricordati|ricordami|memorizza|salva|salvalo|dimentica|aggiorna|aggiornati|impara|memoria|memory|remember|forget|learn|preferenz[ae])\b",
+    re.IGNORECASE,
+)
+_MEMORY_SAVE_QUERY_RE = re.compile(
+    r"\b(ricordati|memorizza|salva|salvalo|aggiorna|aggiornati|impara|remember|save|learn|preferenz[ae])\b",
+    re.IGNORECASE,
+)
+_MEMORY_DELETE_QUERY_RE = re.compile(r"\b(dimentica|cancella|elimina|rimuovi|forget|delete|remove)\b", re.IGNORECASE)
+_MEMORY_TOOL_RE = re.compile(r"(memory|remember|recall|fact)", re.IGNORECASE)
 
 
 def parse_content_length(header_val: str | None) -> int:
@@ -279,12 +305,23 @@ def select_relevant_tools(
     *,
     max_tools: int = DEFAULT_MAX_ACTIVE_TOOLS,
 ) -> list[Any]:
-    """Select only the top matching MCP tools for the current user turn (preserving order)."""
+    """Select only the top matching MCP tools for the current user turn (preserving order & KV cache prefix)."""
     if max_tools <= 0 or len(tools) <= max_tools:
         return tools
-    for msg in messages[-2:]:
-        if isinstance(msg, dict) and (msg.get("role") == "tool" or msg.get("tool_calls")):
-            return tools
+
+    # Preserve tools actively called in the ongoing tool loop without re-injecting
+    # all unused tools (which would invalidate the KV cache prefix and stall prefill).
+    active_tool_names: set[str] = set()
+    for msg in messages[-4:]:
+        if not isinstance(msg, dict):
+            continue
+        tcalls = msg.get("tool_calls")
+        if isinstance(tcalls, list):
+            for tc in tcalls:
+                if isinstance(tc, dict):
+                    fn = tc.get("function")
+                    if isinstance(fn, dict) and isinstance(fn.get("name"), str):
+                        active_tool_names.add(fn["name"].lower())
 
     user_text = ""
     for i in range(len(messages) - 1, -1, -1):
@@ -294,13 +331,17 @@ def select_relevant_tools(
             if txt:
                 user_text = txt
                 break
-    if not user_text:
+    if not user_text and not active_tool_names:
         return tools[:max_tools]
 
     low = user_text.lower()
     user_words = set(_WORD_RE.findall(low))
     has_url_or_domain = bool(URL_RE.search(user_text) or DOMAIN_RE.search(user_text))
     has_search_intent = bool(_SEARCH_QUERY_RE.search(user_text))
+    has_code_intent = bool(_CODE_QUERY_RE.search(user_text))
+    has_memory_intent = bool(_MEMORY_QUERY_RE.search(user_text))
+    has_memory_save = bool(_MEMORY_SAVE_QUERY_RE.search(user_text))
+    has_memory_delete = bool(_MEMORY_DELETE_QUERY_RE.search(user_text))
 
     scored: list[tuple[int, int]] = []
     for idx, tool in enumerate(tools):
@@ -311,13 +352,26 @@ def select_relevant_tools(
         name = str(fn.get("name", ""))
         desc = str(fn.get("description", ""))
         blob = f"{name} {desc}".lower()
+        name_low = name.lower()
         score = 0
-        if name and len(name) >= 3 and name.lower() in low:
+        if name_low and name_low in active_tool_names:
+            score += 12
+        if name and len(name) >= 3 and name_low in low:
             score += 10
         if has_url_or_domain and _FETCH_TOOL_RE.search(blob):
             score += 6
-        if has_search_intent and _SEARCH_TOOL_RE.search(blob):
+        if has_search_intent and _SEARCH_TOOL_RE.search(blob) and not _MEMORY_TOOL_RE.search(name_low):
             score += 6
+        if has_code_intent and _CODE_TOOL_RE.search(blob):
+            score += 8
+        if has_memory_intent and _MEMORY_TOOL_RE.search(name_low):
+            score += 8
+            if has_memory_save and "save" in name_low:
+                score += 4
+            if has_memory_delete and "delete" in name_low:
+                score += 4
+            if not has_memory_delete and "search" in name_low:
+                score += 2
         tool_words = set(_WORD_RE.findall(blob))
         score += 2 * len(user_words & tool_words)
         scored.append((score, idx))
@@ -386,20 +440,47 @@ def should_include_tools(messages: list[dict[str, Any]], tools: list[Any]) -> tu
     return False, "pruned_lazy"
 
 
-def inject_caveman_prompt(messages: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], bool]:
-    """Inject concise Caveman directive into leading system message (idempotent, cache-static)."""
+def _inject_system_directive(
+    messages: list[dict[str, Any]], directive: str, marker: str
+) -> tuple[list[dict[str, Any]], bool]:
     if not messages:
-        return [{"role": "system", "content": CAVEMAN_SYSTEM_PROMPT}], True
+        return [{"role": "system", "content": directive}], True
     first = messages[0]
     if isinstance(first, dict) and first.get("role") == "system":
         content = first.get("content")
         if isinstance(content, str):
-            if "stile caveman" in content.lower():
+            if marker in content.lower():
                 return messages, False
             updated = dict(first)
-            updated["content"] = f"{content.rstrip()}\n\n{CAVEMAN_SYSTEM_PROMPT}" if content.strip() else CAVEMAN_SYSTEM_PROMPT
+            updated["content"] = f"{content.rstrip()}\n\n{directive}" if content.strip() else directive
             return [updated] + list(messages[1:]), True
-    return [{"role": "system", "content": CAVEMAN_SYSTEM_PROMPT}] + list(messages), True
+    return [{"role": "system", "content": directive}] + list(messages), True
+
+
+def inject_caveman_prompt(messages: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], bool]:
+    """Inject concise Caveman directive into leading system message (idempotent, cache-static)."""
+    return _inject_system_directive(messages, CAVEMAN_SYSTEM_PROMPT, "stile caveman")
+
+
+def inject_memory_recall(
+    messages: list[dict[str, Any]],
+    memory_store: MemoryStore | None,
+) -> tuple[list[dict[str, Any]], bool]:
+    """Insert relevant persistent cross-chat memories right before the latest user turn (KV-cache friendly)."""
+    if memory_store is None or not messages:
+        return messages, False
+    last_user_pos = -1
+    for i in range(len(messages) - 1, -1, -1):
+        if isinstance(messages[i], dict) and messages[i].get("role") == "user":
+            last_user_pos = i
+            break
+    if last_user_pos < 0:
+        return messages, False
+    user_text = _extract_user_text(messages[last_user_pos].get("content"))
+    note = memory_store.recall_message(user_text)
+    if note is None:
+        return messages, False
+    return list(messages[:last_user_pos]) + [note] + list(messages[last_user_pos:]), True
 
 
 def optimize_chat_payload(
@@ -411,6 +492,8 @@ def optimize_chat_payload(
     max_history_msgs: int = DEFAULT_MAX_HISTORY_MSGS,
     max_history_chars: int = DEFAULT_MAX_HISTORY_CHARS,
     max_active_tools: int = DEFAULT_MAX_ACTIVE_TOOLS,
+    memory_store: MemoryStore | None = None,
+    builtin_tools_hint: bool = False,
 ) -> tuple[dict[str, Any], bool, dict[str, Any]]:
     """Optimize OpenAI chat payload: history windowing, lazy MCP pruning, per-tool filtering, schema minification."""
     changed = False
@@ -441,6 +524,19 @@ def optimize_chat_payload(
     if caveman:
         msgs, caveman_injected = inject_caveman_prompt(msgs)
         if caveman_injected:
+            data["messages"] = msgs
+            changed = True
+
+    if builtin_tools_hint:
+        msgs, hint_injected = _inject_system_directive(msgs, BUILTIN_TOOLS_SYSTEM_HINT, "run_python")
+        if hint_injected:
+            data["messages"] = msgs
+            changed = True
+
+    memory_recalled = False
+    if memory_store is not None:
+        msgs, memory_recalled = inject_memory_recall(msgs, memory_store)
+        if memory_recalled:
             data["messages"] = msgs
             changed = True
 
@@ -491,6 +587,7 @@ def optimize_chat_payload(
         "saved_tool_chars": saved_tool_chars,
         "capped_tokens": capped_tokens,
         "caveman": caveman_injected,
+        "memory_recalled": memory_recalled,
     }
     return data, changed, meta
 
@@ -516,11 +613,14 @@ def make_handler(
     prune_tools: bool = True,
     caveman: bool = False,
     max_tokens_cap: int = DEFAULT_MAX_TOKENS_CAP,
+    tool_registry: BuiltinToolRegistry | None = None,
+    memory_store: MemoryStore | None = None,
 ) -> type[BaseHTTPRequestHandler]:
     parsed = urllib.parse.urlparse(validate_loopback_url(upstream_url))
     up_host = parsed.hostname or "127.0.0.1"
     up_port = parsed.port or 8001
     expected_auth = f"Bearer {bearer_token}" if bearer_token else None
+    effective_memory = memory_store or (tool_registry.memory_store if tool_registry is not None else None)
 
     class ProxyHandler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -528,17 +628,20 @@ def make_handler(
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
             return
 
-        def _send_json_error(self, status: int, message: str) -> None:
-            err = json.dumps({"error": message}).encode("utf-8")
+        def _send_json(self, status: int, obj: Any) -> None:
+            body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
             try:
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json")
-                self.send_header("Content-Length", str(len(err)))
+                self.send_header("Content-Length", str(len(body)))
                 self.send_header("Connection", "close")
                 self.end_headers()
-                self.wfile.write(err)
+                self.wfile.write(body)
             except (BrokenPipeError, ConnectionResetError, OSError):
                 return
+
+        def _send_json_error(self, status: int, message: str) -> None:
+            self._send_json(status, {"error": message})
 
         def _check_auth(self) -> bool:
             if not expected_auth:
@@ -605,6 +708,11 @@ def make_handler(
                 conn.close()
 
         def do_GET(self) -> None:  # noqa: N802
+            if tool_registry is not None and urllib.parse.urlsplit(self.path).path == "/tools":
+                if not self._check_auth():
+                    return
+                self._send_json(200, tool_registry.list_tools())
+                return
             self._forward(None)
 
         def do_HEAD(self) -> None:  # noqa: N802
@@ -625,7 +733,29 @@ def make_handler(
                 self._send_json_error(413, f"request body too large (max {MAX_REQUEST_BYTES} bytes)")
                 return
             raw = self.rfile.read(length) if length > 0 else b""
-            if self.path.startswith("/v1/chat/completions") and raw:
+            req_path = urllib.parse.urlsplit(self.path).path
+            if tool_registry is not None and req_path == "/tools":
+                try:
+                    payload = json.loads(raw.decode("utf-8")) if raw else {}
+                except (ValueError, UnicodeDecodeError):
+                    self._send_json_error(400, "invalid JSON body")
+                    return
+                if not isinstance(payload, dict) or not isinstance(payload.get("tool"), str):
+                    self._send_json_error(400, "missing tool name")
+                    return
+                tool_name = payload["tool"]
+                params = payload.get("params", {})
+                t0 = time.monotonic()
+                result, ok = tool_registry.execute(tool_name, params)
+                duration_ms = int((time.monotonic() - t0) * 1000)
+                print(
+                    json.dumps({"event": "tool_exec", "tool": tool_name, "ok": ok, "duration_ms": duration_ms}),
+                    file=sys.stderr,
+                    flush=True,
+                )
+                self._send_json(200, result)
+                return
+            if req_path.startswith("/v1/chat/completions") and raw:
                 try:
                     data = json.loads(raw.decode("utf-8"))
                     if isinstance(data, dict) and isinstance(data.get("messages"), list):
@@ -635,6 +765,8 @@ def make_handler(
                             prune_tools=prune_tools,
                             caveman=caveman,
                             max_tokens_cap=max_tokens_cap,
+                            memory_store=effective_memory,
+                            builtin_tools_hint=tool_registry is not None,
                         )
                         if changed:
                             raw = json.dumps(data, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
@@ -655,6 +787,8 @@ def run_proxy(
     prune_tools: bool = True,
     caveman: bool = False,
     max_tokens_cap: int = DEFAULT_MAX_TOKENS_CAP,
+    tool_registry: BuiltinToolRegistry | None = None,
+    memory_store: MemoryStore | None = None,
 ) -> None:
     handler = make_handler(
         upstream,
@@ -662,6 +796,8 @@ def run_proxy(
         prune_tools=prune_tools,
         caveman=caveman,
         max_tokens_cap=max_tokens_cap,
+        tool_registry=tool_registry,
+        memory_store=memory_store,
     )
     server = _ReuseThreadingHTTPServer((host, port), handler)
     server.serve_forever()

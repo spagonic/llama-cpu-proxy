@@ -27,6 +27,9 @@ python3 -m llama_cpu_proxy.cli agent "List files in llama_cpu_proxy/ and explain
 
 Useful `llama-cpu-proxy proxy` flags:
 - `--caveman`: enables server-side ultra-concise replies (`-78%` output tokens).
+- `--builtin-tools`: exposes native `/tools` endpoint for the Web UI (sandboxed `run_python` + SQLite FTS5 `memory_save`/`memory_search`/`memory_delete`) with cross-chat auto-recall.
+- `--memory-db PATH`: SQLite FTS5 memory DB path (defaults to `~/.local/share/llama-cpu-proxy/memory.db` with `--builtin-tools`; `none` disables).
+- `--no-python-tool`: disables `run_python` while keeping memory tools enabled.
 - `--no-prune-tools`: disables lazy MCP pruning and per-tool filtering.
 - `--max-tokens-cap N`: sets default cap when `max_tokens` is missing or `≤ 0` (`0` disables).
 - `--api-key TOKEN`: enables Bearer authentication (or via `LLAMA_CPU_PROXY_API_KEY`).
@@ -40,16 +43,16 @@ Useful `llama-cpu-proxy proxy` flags:
     -t 4 -c 16384 -np 1 -b 256 -ub 256 -ngl 0 -rtr \
     -fa on -ctk q8_0 -ctv q4_0 --cache-ram 512 \
     --slot-save-path ~/.cache/llama-cpu-proxy/slots \
-    --context-shift on --reasoning off \
+    --context-shift on --reasoning off --jinja \
     --webui llamacpp --webui-mcp-proxy \
     --host 127.0.0.1 --port 8001
   ```
-  > Recommended `[Service]` directives with `-rtr` (repacked weights live in anonymous RAM): `Nice=-5`, `MemorySwapMax=0`, `MemoryLow=3500M` (cgroup v2) to prevent model swap-out after idle periods.
+  > Recommended `[Service]` directives with `-rtr` (repacked weights live in anonymous RAM): `Nice=-5`, `MemorySwapMax=0`, `MemoryLow=3500M` (cgroup v2) to prevent model swap-out after idle periods. `--jinja` is required for OpenAI tool calling.
 - **Proxy (`llama-cpu-proxy.service`, `0.0.0.0:8000`)**:
   ```bash
   /usr/bin/python3 -m llama_cpu_proxy.cli proxy \
     --host 0.0.0.0 --port 8000 \
-    --upstream http://127.0.0.1:8001 --caveman
+    --upstream http://127.0.0.1:8001 --caveman --builtin-tools
   ```
 - Quick rollback to vanilla `llama.cpp`: point the engine's `ExecStart` to `/opt/llama.cpp/build/bin/llama-server` (remove `-rtr` and `--webui llamacpp --webui-mcp-proxy`).
 

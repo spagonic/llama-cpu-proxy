@@ -34,3 +34,7 @@ Raccolta concisa di problemi reali, cause verificate e soluzioni permanenti.
 - **Sintomo**: Dopo ~17h di inattività su host N100 condiviso (`load 15.66`, PSI CPU `some avg60=45%`), una richiesta da 96 token con proxy attivo è scesa a `4.38 t/s` prefill (`21.9s`) e `1.71 t/s` decode (`0.44 t/s` mostrati in UI subito dopo il prefill).
 - **Causa**: Con `-rtr` i tensori ripacchettati stanno in RAM anonima (`3.26 GiB` `Pss_Anon`), quindi senza limiti cgroup il kernel aveva swappato `226 MiB` (`48.032` major page fault). In parallelo, con `-t 4` la preemption di anche 1 core da parte di altre VM/CT sull'host blocca la barriera di tutti i 4 thread a ogni layer.
 - **Soluzione**: Aggiunto `MemorySwapMax=0` + `MemoryLow=3500M` (cgroup v2) sull'unit `systemd` del motore (`VmSwap: 0 kB`); lato host, evitare saturazione CPU concorrente o usare `-t 3` se l'host è costantemente condiviso.
+
+## 9. Tool calling `ik_llama.cpp` richiede `--jinja` + valutazione REPL in `run_python`
+- **Sintomo**: Con `/tools` attivo, `POST /v1/chat/completions` con `tools` restituiva `500` (`tools param requires --jinja flag`). Una volta abilitato `--jinja`, `Qwen3-4B` invocava `run_python` con espressioni nude tipo `sum(range(1, 11))` senza `print(...)`, producendo `stdout: (empty)`.
+- **Soluzione**: Aggiunto `--jinja` al servizio `llama-server` e valutazione REPL dell'ultimo `ast.Expr` nel bootstrap di `run_python_sandbox` (`llama_cpu_proxy/tools.py`).

@@ -11,7 +11,9 @@ from pathlib import Path
 from . import __version__
 from .agent import run_agent_loop
 from .bench import BenchProfile, benchmark_profiles, pick_best
+from .memory import DEFAULT_MEMORY_DB, MemoryStore
 from .proxy import run_proxy
+from .tools import BuiltinToolRegistry, DEFAULT_PYTHON_TIMEOUT_S
 from .engine import (
     DEFAULT_LLAMA_BIN_DIR,
     DEFAULT_MODELS_DIR,
@@ -235,6 +237,20 @@ def cmd_agent(args: argparse.Namespace) -> int:
 
 def cmd_proxy(args: argparse.Namespace) -> int:
     bearer_token = args.api_key or os.environ.get("LLAMA_CPU_PROXY_API_KEY") or None
+    memory_store: MemoryStore | None = None
+    mem_arg = (args.memory_db or "").strip()
+    if mem_arg.lower() != "none":
+        if mem_arg:
+            memory_store = MemoryStore(mem_arg)
+        elif args.builtin_tools:
+            memory_store = MemoryStore(DEFAULT_MEMORY_DB)
+    tool_registry: BuiltinToolRegistry | None = None
+    if args.builtin_tools:
+        tool_registry = BuiltinToolRegistry(
+            enable_python=not args.no_python_tool,
+            memory_store=memory_store,
+            python_timeout_s=args.python_timeout,
+        )
     run_proxy(
         host=args.host,
         port=args.port,
@@ -243,6 +259,8 @@ def cmd_proxy(args: argparse.Namespace) -> int:
         prune_tools=not args.no_prune_tools,
         caveman=args.caveman,
         max_tokens_cap=args.max_tokens_cap,
+        tool_registry=tool_registry,
+        memory_store=memory_store,
     )
     return 0
 
@@ -333,6 +351,10 @@ def build_parser() -> argparse.ArgumentParser:
     s_proxy.add_argument("--no-prune-tools", action="store_true", help="Disable lazy MCP tool schema pruning")
     s_proxy.add_argument("--caveman", action="store_true", help="Inject concise Caveman system directive server-side")
     s_proxy.add_argument("--max-tokens-cap", type=int, default=1024, help="Default max_tokens cap when unset/unlimited (0 disables)")
+    s_proxy.add_argument("--builtin-tools", action="store_true", help="Expose native /tools endpoint (sandboxed run_python + SQLite memory)")
+    s_proxy.add_argument("--no-python-tool", action="store_true", help="Disable run_python when --builtin-tools is enabled")
+    s_proxy.add_argument("--memory-db", default="", help="SQLite FTS5 memory DB path (defaults to ~/.local/share/llama-cpu-proxy/memory.db with --builtin-tools; 'none' disables)")
+    s_proxy.add_argument("--python-timeout", type=int, default=DEFAULT_PYTHON_TIMEOUT_S, help="Timeout in seconds for run_python sandbox")
     s_proxy.set_defaults(func=cmd_proxy)
 
     return p
