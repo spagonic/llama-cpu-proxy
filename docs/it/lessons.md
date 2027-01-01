@@ -29,3 +29,8 @@ Raccolta concisa di problemi reali, cause verificate e soluzioni permanenti.
 ## 7. `GGML_LTO=ON` e `GGML_CPU_INTEL_CLIENT` non migliorano N100
 - **Sintomo**: Verifica di eventuali flag di compilazione lasciati `OFF` su `ik_llama.cpp`.
 - **Risultato misurato**: Benchmark sequenziale `-rtr 1 -p 256 -n 64 -r 3` ha dato `GGML_LTO=ON` a `24.50 ± 0.14` / `5.80 ± 0.38 t/s` contro `OFF` a `24.59 ± 0.06` / `5.94 ± 0.30 t/s` (`-0.37%` pp / `-2.36%` tg; build temporanea rimossa). `GGML_CPU_INTEL_CLIENT` agisce solo sotto `HAVE_FANCY_SIMD` (`AVX-512`), assente su N100. `-DGGML_NATIVE=ON` abilita già `HAVE_VNNI256` (`__AVXVNNI__`).
+
+## 8. Swap-out dei pesi `-rtr` dopo idle e contesa CPU in LXC
+- **Sintomo**: Dopo ~17h di inattività su host N100 condiviso (`load 15.66`, PSI CPU `some avg60=45%`), una richiesta da 96 token con proxy attivo è scesa a `4.38 t/s` prefill (`21.9s`) e `1.71 t/s` decode (`0.44 t/s` mostrati in UI subito dopo il prefill).
+- **Causa**: Con `-rtr` i tensori ripacchettati stanno in RAM anonima (`3.26 GiB` `Pss_Anon`), quindi senza limiti cgroup il kernel aveva swappato `226 MiB` (`48.032` major page fault). In parallelo, con `-t 4` la preemption di anche 1 core da parte di altre VM/CT sull'host blocca la barriera di tutti i 4 thread a ogni layer.
+- **Soluzione**: Aggiunto `MemorySwapMax=0` + `MemoryLow=3500M` (cgroup v2) sull'unit `systemd` del motore (`VmSwap: 0 kB`); lato host, evitare saturazione CPU concorrente o usare `-t 3` se l'host è costantemente condiviso.

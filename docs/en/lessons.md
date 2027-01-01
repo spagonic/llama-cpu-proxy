@@ -29,3 +29,8 @@ Concise log of real issues, verified root causes, and permanent fixes.
 ## 7. `GGML_LTO=ON` and `GGML_CPU_INTEL_CLIENT` do not help on N100
 - **Symptom**: Auditing build flags left `OFF` in `ik_llama.cpp`.
 - **Measured result**: Sequential `-rtr 1 -p 256 -n 64 -r 3` benchmark gave `GGML_LTO=ON` at `24.50 ± 0.14` / `5.80 ± 0.38 t/s` vs `OFF` at `24.59 ± 0.06` / `5.94 ± 0.30 t/s` (`-0.37%` pp / `-2.36%` tg; temporary build removed). `GGML_CPU_INTEL_CLIENT` only activates under `HAVE_FANCY_SIMD` (`AVX-512`), absent on N100. `-DGGML_NATIVE=ON` already enables `HAVE_VNNI256` (`__AVXVNNI__`).
+
+## 8. `-rtr` weight swap-out after idle and LXC host CPU contention
+- **Symptom**: After ~17h idle on a shared 4-core N100 host (`load 15.66`, CPU PSI `some avg60=45%`), a 96-token proxied request dropped to `4.38 t/s` prefill (`21.9s`) and `1.71 t/s` decode (`0.44 t/s` shown in UI right after prefill).
+- **Cause**: `-rtr` stores repacked tensors in anonymous RAM (`3.26 GiB` `Pss_Anon`), so without cgroup protection the kernel swapped out `226 MiB` (`48,032` major page faults). Meanwhile, `-t 4` stalls all 4 threads at every layer barrier whenever another VM/CT preempts even 1 host core.
+- **Fix**: Added `MemorySwapMax=0` + `MemoryLow=3500M` (cgroup v2) to the engine `systemd` unit (`VmSwap: 0 kB`); on the host side, avoid concurrent CPU saturation or use `-t 3` when the host is persistently shared.

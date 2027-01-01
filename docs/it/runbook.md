@@ -44,6 +44,7 @@ Opzioni utili di `llama-cpu-proxy proxy`:
     --webui llamacpp --webui-mcp-proxy \
     --host 127.0.0.1 --port 8001
   ```
+  > Direttive `[Service]` consigliate con `-rtr` (pesi ripacchettati in RAM anonima): `Nice=-5`, `MemorySwapMax=0`, `MemoryLow=3500M` (cgroup v2) per impedire lo swap-out del modello dopo periodi di inattività.
 - **Proxy (`llama-cpu-proxy.service`, `0.0.0.0:8000`)**:
   ```bash
   /usr/bin/python3 -m llama_cpu_proxy.cli proxy \
@@ -79,3 +80,4 @@ PYTHONPATH=. python3 scripts/bench_full.py --out tmp/bench_full_report.json
 | Risposta troppo verbosa su CPU | Output non vincolato | Avvia `llama-cpu-proxy proxy` con `--caveman`. |
 | `413 Payload Too Large` su POST | Body richiesta > `2 MiB` | Riduci la cronologia/allegati o usa il proxy per compattare. |
 | Generazione prosegue dopo Stop | Connessione client diretta a `llama-server` | Passa da `llama-cpu-proxy proxy` (invia TCP `RST` su disconnessione). |
+| Calo improvviso a `<2 t/s` o prefill >20s | Swap-out dei pesi `-rtr` dopo idle oppure contesa CPU host (LXC/VM) | Imposta `MemorySwapMax=0` + `MemoryLow=3500M` sull'unit `systemd` del motore; controlla `/proc/pressure/cpu` e `uptime` (su host conteso valuta `-t 3`). |
