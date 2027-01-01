@@ -36,6 +36,7 @@ import ast
 import os
 import resource
 import sys
+import sysconfig
 
 TMPDIR = os.path.realpath(os.environ["LCP_SANDBOX_DIR"])
 CPU_S = int(os.environ.get("LCP_CPU_S", "5"))
@@ -56,16 +57,33 @@ for lim, val in (
 
 code = sys.stdin.read()
 
-ALLOWED_RO_PREFIXES = (
-    "/usr/lib/python",
-    "/usr/local/lib/python",
-    "/usr/lib/x86_64-linux-gnu",
-    "/usr/lib/aarch64-linux-gnu",
-    "/lib/",
-    "/usr/share/zoneinfo",
-    "/etc/localtime",
-    "/dev/null",
-    "/dev/urandom",
+_dynamic_ro = []
+for _p in (
+    *sys.path,
+    sysconfig.get_path("stdlib") or "",
+    sysconfig.get_path("platstdlib") or "",
+):
+    if not _p:
+        continue
+    _rp = os.path.realpath(_p)
+    if _rp not in ("/", "/usr", TMPDIR):
+        _dynamic_ro.append(_rp)
+
+ALLOWED_RO_PATHS = tuple(
+    dict.fromkeys(
+        [
+            *_dynamic_ro,
+            "/usr/lib/python3",
+            "/usr/local/lib/python3",
+            "/usr/lib/x86_64-linux-gnu",
+            "/usr/lib/aarch64-linux-gnu",
+            "/lib",
+            "/usr/share/zoneinfo",
+            "/etc/localtime",
+            "/dev/null",
+            "/dev/urandom",
+        ]
+    )
 )
 
 BLOCKED_EVENTS = frozenset(
@@ -127,7 +145,7 @@ def _is_allowed_ro(raw_path: object) -> bool:
         real = os.path.realpath(os.fsdecode(raw_path))
     except (TypeError, ValueError, OSError):
         return False
-    return any(real == p or real.startswith(p) for p in ALLOWED_RO_PREFIXES)
+    return any(real == p or real.startswith(p + os.sep) for p in ALLOWED_RO_PATHS)
 
 
 def _audit(event: str, args: tuple) -> None:
